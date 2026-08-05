@@ -152,19 +152,24 @@ export function setSkipQuitConfirmation(): void {
 
 export function quitWithoutConfirmation(): void {
 	skipConfirmation = true;
-	app.exit(0);
+	// Route through app.quit() so the before-quit teardown runs;
+	// app.exit() would bypass it.
+	app.quit();
 }
 
 app.on("before-quit", async (event) => {
 	if (isQuitting) return;
+
+	// Always preventDefault: this handler is async, and without it Electron
+	// exits before the teardown below runs on the non-confirm path. The
+	// app.exit(0) at the end performs the real quit.
+	event.preventDefault();
 
 	const isDev = process.env.NODE_ENV === "development";
 	const shouldConfirm =
 		!skipConfirmation && !isDev && getConfirmOnQuitSetting();
 
 	if (shouldConfirm) {
-		event.preventDefault();
-
 		try {
 			const { response } = await dialog.showMessageBox({
 				type: "question",
