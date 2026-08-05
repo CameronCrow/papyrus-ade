@@ -1,3 +1,8 @@
+// MUST be the first import: registers local-db host hooks before any module
+// (e.g. server-core's agent-memory-backfill → ./local-db) opens the DB and
+// runs migrations at module scope. Relying on the ./lib/local-db shim is not
+// enough — server-core modules import local-db relatively, bypassing the shim.
+import "./lib/local-db/register-host-hooks";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { settings } from "@superset/local-db";
