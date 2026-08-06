@@ -199,7 +199,7 @@ export function NewAgentModal() {
 			open={isOpen}
 			onOpenChange={(open) => !open && closeModal()}
 		>
-			<DialogContent className="sm:max-w-[440px]">
+			<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[440px]">
 				<DialogHeader>
 					<DialogTitle>New agent</DialogTitle>
 				</DialogHeader>
