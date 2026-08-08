@@ -123,6 +123,7 @@ export function DeleteWorkspaceDialog({
 	};
 
 	const canDelete = canDeleteData?.canDelete ?? true;
+	const isAgent = canDeleteData?.isAgent ?? false;
 	const reason = canDeleteData?.reason;
 	const hasChanges = canDeleteData?.hasChanges ?? false;
 	const hasUnpushedCommits = canDeleteData?.hasUnpushedCommits ?? false;
@@ -196,8 +197,9 @@ export function DeleteWorkspaceDialog({
 								<span className="text-destructive">{reason}</span>
 							) : (
 								<span className="block">
-									Deleting will permanently remove the worktree. You can hide
-									instead to keep files on disk.
+									{isAgent
+										? "Deleting will permanently remove the agent's repo and memory from disk. You can hide instead to keep files on disk."
+										: "Deleting will permanently remove the worktree. You can hide instead to keep files on disk."}
 								</span>
 							)}
 						</div>
@@ -216,7 +218,7 @@ export function DeleteWorkspaceDialog({
 					</div>
 				)}
 
-				{!isLoading && canDelete && (
+				{!isLoading && canDelete && !isAgent && (
 					<div className="px-4 pb-2">
 						<div className="flex items-center gap-2">
 							<Checkbox
@@ -267,7 +269,9 @@ export function DeleteWorkspaceDialog({
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent side="top" className="text-xs max-w-[200px]">
-							Permanently delete agent and git worktree from disk.
+							{isAgent
+								? "Permanently delete the agent, its repo, and its memory from disk."
+								: "Permanently delete agent and git worktree from disk."}
 						</TooltipContent>
 					</Tooltip>
 				</AlertDialogFooter>

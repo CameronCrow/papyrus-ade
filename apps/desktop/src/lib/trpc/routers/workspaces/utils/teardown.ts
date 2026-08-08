@@ -1,4 +1,8 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { rename } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
 	getCommandShellArgs,
 	getShellEnv,
@@ -126,6 +130,42 @@ export async function runTeardown({
 			error: errorMessage,
 			output: errorMessage,
 		};
+	}
+}
+
+/**
+ * Papyrus: delete an Agent's entire home dir (worktree + memory + .codex).
+ * Agents own a standalone clone, not a `git worktree` of a main repo, so
+ * there is no worktree metadata to prune — just remove the directory.
+ * Same rename-then-background-rm pattern as removeWorktree in git.ts.
+ */
+export async function removeAgentHomeFromDisk(
+	agentHome: string,
+): Promise<{ success: true } | { success: false; error: string }> {
+	try {
+		if (!existsSync(agentHome)) {
+			return { success: true };
+		}
+		const tempPath = join(
+			dirname(agentHome),
+			`.papyrus-delete-${randomUUID()}`,
+		);
+		await rename(agentHome, tempPath);
+		const child = spawn("/bin/rm", ["-rf", tempPath], {
+			detached: true,
+			stdio: "ignore",
+		});
+		child.on("error", (err: Error) => {
+			console.error(
+				`[removeAgentHome] Failed to spawn rm for ${tempPath}:`,
+				err.message,
+			);
+		});
+		return { success: true };
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : String(error);
+		console.error("Failed to remove agent home:", msg);
+		return { success: false, error: `Failed to remove agent files: ${msg}` };
 	}
 }
 

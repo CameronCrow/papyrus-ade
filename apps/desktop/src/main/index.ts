@@ -1,3 +1,8 @@
+// MUST be the first import: registers local-db host hooks before any module
+// (e.g. server-core's agent-memory-backfill → ./local-db) opens the DB and
+// runs migrations at module scope. Relying on the ./lib/local-db shim is not
+// enough — server-core modules import local-db relatively, bypassing the shim.
+import "./lib/local-db/register-host-hooks";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { settings } from "@superset/local-db";
@@ -152,19 +157,24 @@ export function setSkipQuitConfirmation(): void {
 
 export function quitWithoutConfirmation(): void {
 	skipConfirmation = true;
-	app.exit(0);
+	// Route through app.quit() so the before-quit teardown runs;
+	// app.exit() would bypass it.
+	app.quit();
 }
 
 app.on("before-quit", async (event) => {
 	if (isQuitting) return;
+
+	// Always preventDefault: this handler is async, and without it Electron
+	// exits before the teardown below runs on the non-confirm path. The
+	// app.exit(0) at the end performs the real quit.
+	event.preventDefault();
 
 	const isDev = process.env.NODE_ENV === "development";
 	const shouldConfirm =
 		!skipConfirmation && !isDev && getConfirmOnQuitSetting();
 
 	if (shouldConfirm) {
-		event.preventDefault();
-
 		try {
 			const { response } = await dialog.showMessageBox({
 				type: "question",

@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { SelectWorktree } from "@superset/local-db";
+import { getAgentHome, getAgentWorktreePath } from "main/lib/agent-home";
 import { track } from "main/lib/analytics";
 import { workspaceInitManager } from "main/lib/workspace-init-manager";
 import { getWorkspaceRuntimeRegistry } from "main/lib/workspace-runtime";
@@ -22,7 +24,11 @@ import {
 	hasUnpushedCommits,
 	worktreeExists,
 } from "../utils/git";
-import { removeWorktreeFromDisk, runTeardown } from "../utils/teardown";
+import {
+	removeAgentHomeFromDisk,
+	removeWorktreeFromDisk,
+	runTeardown,
+} from "../utils/teardown";
 
 export const createDeleteProcedures = () => {
 	return router({
@@ -44,6 +50,7 @@ export const createDeleteProcedures = () => {
 						activeTerminalCount: 0,
 						hasChanges: false,
 						hasUnpushedCommits: false,
+						isAgent: false,
 					};
 				}
 
@@ -55,6 +62,7 @@ export const createDeleteProcedures = () => {
 						activeTerminalCount: 0,
 						hasChanges: false,
 						hasUnpushedCommits: false,
+						isAgent: false,
 					};
 				}
 
@@ -71,6 +79,10 @@ export const createDeleteProcedures = () => {
 						activeTerminalCount,
 						hasChanges: false,
 						hasUnpushedCommits: false,
+						isAgent:
+							!!workspace.worktreeId &&
+							getWorktree(workspace.worktreeId)?.path ===
+								getAgentWorktreePath(workspace.id),
 					};
 				}
 
@@ -83,6 +95,10 @@ export const createDeleteProcedures = () => {
 						activeTerminalCount,
 						hasChanges: false,
 						hasUnpushedCommits: false,
+						isAgent:
+							!!workspace.worktreeId &&
+							getWorktree(workspace.worktreeId)?.path ===
+								getAgentWorktreePath(workspace.id),
 					};
 				}
 
@@ -92,22 +108,27 @@ export const createDeleteProcedures = () => {
 				const project = getProject(workspace.projectId);
 
 				if (worktree && project) {
+					// Papyrus Agents own a standalone clone at <agent-home>/worktree;
+					// it is NOT a `git worktree` of the Category's mainRepoPath, so
+					// check the clone directly instead of `git worktree list`.
+					const isAgent = worktree.path === getAgentWorktreePath(workspace.id);
 					try {
-						const exists = await worktreeExists(
-							project.mainRepoPath,
-							worktree.path,
-						);
+						const exists = isAgent
+							? existsSync(join(worktree.path, ".git"))
+							: await worktreeExists(project.mainRepoPath, worktree.path);
 
 						if (!exists) {
 							return {
 								canDelete: true,
 								reason: null,
 								workspace,
-								warning:
-									"Worktree not found in git (may have been manually removed)",
+								warning: isAgent
+									? "Agent repo not found on disk"
+									: "Worktree not found in git (may have been manually removed)",
 								activeTerminalCount,
 								hasChanges: false,
 								hasUnpushedCommits: false,
+								isAgent,
 							};
 						}
 
@@ -124,6 +145,7 @@ export const createDeleteProcedures = () => {
 							activeTerminalCount,
 							hasChanges,
 							hasUnpushedCommits: unpushedCommits,
+							isAgent,
 						};
 					} catch (error) {
 						return {
@@ -133,6 +155,7 @@ export const createDeleteProcedures = () => {
 							activeTerminalCount,
 							hasChanges: false,
 							hasUnpushedCommits: false,
+							isAgent,
 						};
 					}
 				}
@@ -145,6 +168,7 @@ export const createDeleteProcedures = () => {
 					activeTerminalCount,
 					hasChanges: false,
 					hasUnpushedCommits: false,
+					isAgent: false,
 				};
 			}),
 
@@ -248,14 +272,22 @@ export const createDeleteProcedures = () => {
 					}
 				}
 
+				// Agents own a standalone clone under their home dir — remove the
+				// whole home (worktree + memory + .codex) rather than `git worktree
+				// remove` against the Category's mainRepoPath (not a repo).
+				const isAgentRepo =
+					!!worktree && worktree.path === getAgentWorktreePath(input.id);
+
 				if (worktree && project) {
 					await workspaceInitManager.acquireProjectLock(project.id);
 
 					try {
-						const removeResult = await removeWorktreeFromDisk({
-							mainRepoPath: project.mainRepoPath,
-							worktreePath: worktree.path,
-						});
+						const removeResult = isAgentRepo
+							? await removeAgentHomeFromDisk(getAgentHome(input.id))
+							: await removeWorktreeFromDisk({
+									mainRepoPath: project.mainRepoPath,
+									worktreePath: worktree.path,
+								});
 						if (!removeResult.success) {
 							clearWorkspaceDeletingStatus(input.id);
 							return removeResult;
@@ -264,7 +296,7 @@ export const createDeleteProcedures = () => {
 						workspaceInitManager.releaseProjectLock(project.id);
 					}
 
-					if (input.deleteLocalBranch && workspace.branch) {
+					if (!isAgentRepo && input.deleteLocalBranch && workspace.branch) {
 						try {
 							await deleteLocalBranch({
 								mainRepoPath: project.mainRepoPath,
